@@ -1,39 +1,54 @@
-name: QNG-3D Silicon IP Build & Memory Audit
+# Tiny Tapeout Project Configuration (IHP SG13G2 / Sky130 Compatible)
+yaml_version: 6
 
-on:
-  push:
-    branches: [ "main" ]
-  pull_request:
-    branches: [ "main" ]
+project:
+  title:        "QNG-3D: Quantum-to-Neuro-Geometric 5D Perception Core"
+  author:       "Varanasi Deep-Tech Researcher"
+  discord:      ""
+  description:  "Zero-training Q7 fixed-point sub-Riemannian Gabor & 5D surface normal silicon IP core"
+  language:     "Verilog"
+  clock_hz:     50000000
 
-env:
-  PROJECT_VERSION: "v1.0.0-silicon-rc1"
-  MAX_ROM_BYTES: 10240
+  # How many tiles your design occupies (1x1 = standard tile)
+  tiles:        "1x1"
 
-jobs:
-  build-and-audit-mcu:
-    name: Fixed-Point Firmware Compile & Footprint Check
-    runs-on: ubuntu-latest
+  # Top module name MUST start with tt_um_
+  top_module:   "tt_um_qng_3d_core"
 
-    steps:
-      - name: Checkout Repository
-        uses: actions/checkout@v4
+  # List all Verilog source files inside src/
+  source_files:
+    - "project.v"
 
-      - name: Install Toolchain & Binutils
-        run: sudo apt-get update && sudo apt-get install -y g++ binutils
+pinout:
+  # Inputs (8-bit streaming pixel & depth bus)
+  ui[0]: "pixel_bit0"
+  ui[1]: "pixel_bit1"
+  ui[2]: "pixel_bit2"
+  ui[3]: "pixel_bit3"
+  ui[4]: "pixel_bit4"
+  ui[5]: "pixel_bit5"
+  ui[6]: "pixel_bit6"
+  ui[7]: "pixel_bit7"
 
-      - name: Compile Zero-Float Fixed-Point Core
-        run: |
-          g++ -O3 -fno-exceptions -fno-rtti -Wall -Wextra -std=c++17 \
-            src/QNG_UltraLight_MCU.cpp -o qng_mcu
+  # Outputs (8-bit quantized 5D normal & phase energy stream)
+  uo[0]: "out_bit0"
+  uo[1]: "out_bit1"
+  uo[2]: "out_bit2"
+  uo[3]: "out_bit3"
+  uo[4]: "out_bit4"
+  uo[5]: "out_bit5"
+  uo[6]: "out_bit6"
+  uo[7]: "out_bit7"
 
-      - name: Execute Hardware Benchmark & Verify Deterministic ROM Size
-        run: |
-          ./qng_mcu
-          size qng_mcu
-          TEXT_BYTES=$(size qng_mcu | awk 'NR==2 {print $1}')
-          echo "Measured Machine Code Footprint: ${TEXT_BYTES} bytes"
-          if [ "$TEXT_BYTES" -gt "$MAX_ROM_BYTES" ]; then
-            echo "ERROR: ROM footprint exceeded ${MAX_ROM_BYTES} bytes!"
-            exit 1
-          fi
+  # Bidirectional pins (Channel select & control)
+  uio[0]: "mode_sel0"
+  uio[1]: "mode_sel1"
+  uio[2]: "valid_in"
+  uio[3]: "valid_out"
+  uio[4]: "res_flag"
+  uio[5]: "unused5"
+  uio[6]: "unused6"
+  uio[7]: "unused7"
+
+# Do not change!
+yaml_version: 6
