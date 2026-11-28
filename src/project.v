@@ -1,54 +1,64 @@
-# Tiny Tapeout Project Configuration (IHP SG13G2 / Sky130 Compatible)
-yaml_version: 6
 
-project:
-  title:        "QNG-3D: Quantum-to-Neuro-Geometric 5D Perception Core"
-  author:       "Varanasi Deep-Tech Researcher"
-  discord:      ""
-  description:  "Zero-training Q7 fixed-point sub-Riemannian Gabor & 5D surface normal silicon IP core"
-  language:     "Verilog"
-  clock_hz:     50000000
+/*
+ * Copyright (c) 2026 QNG-3D Silicon IP
+ * SPDX-License-Identifier: Apache-2.0
+ */
 
-  # How many tiles your design occupies (1x1 = standard tile)
-  tiles:        "1x1"
+`default_nettype none
 
-  # Top module name MUST start with tt_um_
-  top_module:   "tt_um_qng_3d_core"
+module tt_um_qng_3d_core (
+    input  wire [7:0] ui_in,    // Dedicated inputs (streaming wavefront/pixel byte)
+    output wire [7:0] uo_out,   // Dedicated outputs (5D normal Nx or phase energy)
+    input  wire [7:0] uio_in,   // IOs: Input path (mode_sel[1:0], valid_in)
+    output wire [7:0] uio_out,  // IOs: Output path (valid_out, resonance_flag)
+    output wire [7:0] uio_oe,   // IOs: Enable path (1=output, 0=input)
+    input  wire       ena,      // always 1 when the design is powered
+    input  wire       clk,      // clock
+    input  wire       rst_n     // reset_n - low to reset
+);
 
-  # List all Verilog source files inside src/
-  source_files:
-    - "project.v"
+    reg [7:0] p0, p1, p2;
+    reg [7:0] r0, r1, r2;
+    reg [7:0] result_byte;
+    reg       valid_q;
+    reg       resonance_q;
 
-pinout:
-  # Inputs (8-bit streaming pixel & depth bus)
-  ui[0]: "pixel_bit0"
-  ui[1]: "pixel_bit1"
-  ui[2]: "pixel_bit2"
-  ui[3]: "pixel_bit3"
-  ui[4]: "pixel_bit4"
-  ui[5]: "pixel_bit5"
-  ui[6]: "pixel_bit6"
-  ui[7]: "pixel_bit7"
+    assign uio_oe  = 8'b0001_1000;
+    assign uio_out = {3'b000, resonance_q, valid_q, 3'b000};
+    assign uo_out  = result_byte;
 
-  # Outputs (8-bit quantized 5D normal & phase energy stream)
-  uo[0]: "out_bit0"
-  uo[1]: "out_bit1"
-  uo[2]: "out_bit2"
-  uo[3]: "out_bit3"
-  uo[4]: "out_bit4"
-  uo[5]: "out_bit5"
-  uo[6]: "out_bit6"
-  uo[7]: "out_bit7"
+    wire signed [10:0] gabor_L = ($signed({1'b0, p1}) <<< 1) - $signed({1'b0, p0}) - $signed({1'b0, p2});
+    wire signed [10:0] gabor_R = ($signed({1'b0, r1}) <<< 1) - $signed({1'b0, r0}) - $signed({1'b0, r2});
+    wire signed [11:0] phase_sum = gabor_L + gabor_R;
+    wire [15:0] phase_energy = phase_sum * phase_sum;
 
-  # Bidirectional pins (Channel select & control)
-  uio[0]: "mode_sel0"
-  uio[1]: "mode_sel1"
-  uio[2]: "valid_in"
-  uio[3]: "valid_out"
-  uio[4]: "res_flag"
-  uio[5]: "unused5"
-  uio[6]: "unused6"
-  uio[7]: "unused7"
+    wire signed [9:0] grad_x = $signed({1'b0, p0}) - $signed({1'b0, p2});
+    wire signed [7:0] norm_x_sat = (grad_x > 127) ? 8'sd127 : ((grad_x < -127) ? -8'sd127 : grad_x[7:0]);
 
-# Do not change!
-yaml_version: 6
+    always @(posedge clk) begin
+        if (!rst_n) begin
+            p0 <= 8'd0; p1 <= 8'd0; p2 <= 8'd0;
+            r0 <= 8'd0; r1 <= 8'd0; r2 <= 8'd0;
+            result_byte <= 8'd0;
+            valid_q     <= 1'b0;
+            resonance_q <= 1'b0;
+        end else if (ena) begin
+            if (uio_in) begin
+                if (uio_in == 1'b0) begin
+                    p0 <= p1; p1 <= p2; p2 <= ui_in;
+                end else begin
+                    r0 <= r1; r1 <= r2; r2 <= ui_in;
+                end
+            end
+            valid_q     <= uio_in;
+            resonance_q <= (phase_energy > 16'd1024);
+            if (uio_in == 1'b0)
+                result_byte <= norm_x_sat;
+            else
+                result_byte <= phase_energy[13:6];
+        end
+    end
+
+    wire _unused = &{uio_in[7:3], 1'b0};
+
+endmodule
